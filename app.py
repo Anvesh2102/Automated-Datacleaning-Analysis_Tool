@@ -10,13 +10,17 @@ from core.cleaning_pipeline import clean_dataset, quality_metrics
 from analysis.dataset_detector import detect_dataset_type
 from analysis.employee_analysis import employee_summary, top_10_paid, payroll_list
 from analysis.student_analysis import marks_summary, top_students
-from analysis.generic_analysis import (
-    generic_overview,
-    numeric_analysis,
-    categorical_analysis
-)
+from analysis.generic_analysis import generic_overview
 from analysis.data_quality import data_quality_summary
 from analysis.data_quality_score import compute_quality_score
+
+from analysis.user_analytics import (
+    descriptive_stats,
+    groupby_analysis,
+    top_k_analysis,
+    threshold_filter,
+    correlation_analysis
+)
 
 # ------------------ PAGE CONFIG ------------------
 
@@ -27,13 +31,19 @@ st.title("🧠 Automated Data Cleaning & Analysis Tool")
 
 uploaded_file = st.file_uploader("📁 Upload CSV or Excel file")
 
+# ================== MAIN APPLICATION ==================
+
 if uploaded_file:
 
+    # ---------- LOAD DATA ----------
     df = load_data(uploaded_file)
     raw_df = df.copy()
 
-    # ------------------ DATA QUALITY BASELINE ------------------
+    # ---------- SESSION STATE ----------
+    if "cleaned_df" not in st.session_state:
+        st.session_state.cleaned_df = None
 
+    # ---------- DATA QUALITY ----------
     quality = data_quality_summary(df)
     quality_score = compute_quality_score(
         df,
@@ -43,14 +53,14 @@ if uploaded_file:
 
     dataset_type = detect_dataset_type(df)
 
-    # ------------------ CREATE TABS ------------------
-
+    # ---------- CREATE TABS ----------
     tab1, tab2, tab3, tab4 = st.tabs([
-        "📁 Data Preview",
+        "📁 Data Preview & Quality",
         "🧹 Cleaning",
-        "📊 Analysis",
-        "📈 Dashboard"
+        "📈 Dashboard",
+        "🧠 Analytics Toolkit"
     ])
+
 
     # ================== TAB 1: DATA PREVIEW ==================
 
@@ -68,6 +78,13 @@ if uploaded_file:
         st.subheader("🔍 Dataset Preview")
         st.dataframe(df.head(20))
 
+        st.divider()
+
+        st.subheader("📊 Data Quality Overview")
+        st.json(quality)
+
+        st.metric("📈 Data Quality Score", f"{quality_score} / 100")
+
 
     # ================== TAB 2: CLEANING ==================
 
@@ -76,6 +93,7 @@ if uploaded_file:
 
         if st.button("Clean Dataset"):
             cleaned_df = clean_dataset(df)
+            st.session_state.cleaned_df = cleaned_df
 
             before = quality_metrics(raw_df)
             after = quality_metrics(cleaned_df)
@@ -92,7 +110,6 @@ if uploaded_file:
             st.subheader("🧼 Cleaned Dataset Preview")
             st.dataframe(cleaned_df.head(20))
 
-            # Download cleaned dataset
             buffer = io.StringIO()
             cleaned_df.to_csv(buffer, index=False)
 
@@ -103,34 +120,130 @@ if uploaded_file:
                 mime="text/csv"
             )
 
-    # ================== TAB 3: ANALYSIS ==================
+    # ================== TAB 3: DASHBOARD ==================
+
+    dashboard_df = None
+
+    if st.session_state.cleaned_df is not None:
+        dashboard_df = st.session_state.cleaned_df
+    else:
+        dashboard_df = None
 
     with tab3:
-        st.subheader("📊 Data Quality Overview")
-        st.json(quality)
+        st.subheader("📈 Dashboard (Based on Cleaned Data)")
 
-        st.metric("📈 Data Quality Score", f"{quality_score} / 100")
+        if st.session_state.cleaned_df is None:
+            st.warning("⚠️ Please clean the dataset to view dashboard.")
+            st.stop()
 
-    # ================== TAB 4: DASHBOARD ==================
+        dashboard_df = st.session_state.cleaned_df
+        dataset_type = detect_dataset_type(dashboard_df)
 
-    with tab4:
         st.subheader(f"Detected Dataset Type: {dataset_type.upper()}")
 
         # -------- EMPLOYEE DASHBOARD --------
         if dataset_type == "employee":
-            summary = employee_summary(df)
+            summary = employee_summary(dashboard_df)
             st.json(summary)
 
             st.subheader("💰 Payroll List")
-            st.dataframe(payroll_list(df))
+            st.dataframe(payroll_list(dashboard_df))
 
             st.subheader("🏆 Top 10 Highest Paid Employees")
-            st.dataframe(top_10_paid(df))
+            st.dataframe(top_10_paid(dashboard_df))
 
         # -------- STUDENT DASHBOARD --------
         elif dataset_type == "student":
-            summary = marks_summary(df)
+            summary = marks_summary(dashboard_df)
             st.json(summary)
 
             st.subheader("🏆 Top 10 Students")
-            st.dataframe(top_students(df))
+            st.dataframe(top_students(dashboard_df))
+
+        # -------- GENERIC DASHBOARD --------
+        else:
+            st.subheader("📊 Generic Dataset Overview")
+            st.json(generic_overview(dashboard_df))
+
+
+    # ================== TAB 4: ANALYTICS TOOLKIT ==================
+
+    with tab4:
+        st.header("🧠 User-Driven Analytics Toolkit")
+
+        if st.session_state.cleaned_df is None:
+            st.warning("⚠️ Please clean the dataset first to enable analytics.")
+            st.stop()
+
+        analysis_df = st.session_state.cleaned_df
+        result = None
+
+        analysis_type = st.selectbox(
+            "Choose Analysis Type",
+            [
+                "Descriptive Statistics",
+                "Group-By Analysis",
+                "Top-K Analysis",
+                "Threshold Filtering",
+                "Correlation Analysis"
+            ]
+        )
+
+        if analysis_type == "Descriptive Statistics":
+            cols = st.multiselect(
+                "Select Numeric Columns",
+                analysis_df.select_dtypes(include="number").columns
+            )
+            if cols:
+                result = descriptive_stats(analysis_df, cols)
+                st.dataframe(result)
+
+        elif analysis_type == "Group-By Analysis":
+            group_col = st.selectbox("Group By Column", analysis_df.columns)
+            target_col = st.selectbox(
+                "Target Numeric Column",
+                analysis_df.select_dtypes(include="number").columns
+            )
+            agg_func = st.selectbox(
+                "Aggregation Function",
+                ["mean", "sum", "max", "min", "count"]
+            )
+            result = groupby_analysis(analysis_df, group_col, target_col, agg_func)
+            st.dataframe(result)
+
+        elif analysis_type == "Top-K Analysis":
+            target_col = st.selectbox(
+                "Select Numeric Column",
+                analysis_df.select_dtypes(include="number").columns
+            )
+            k = st.slider("Select K", 1, 50, 10)
+            result = top_k_analysis(analysis_df, target_col, k)
+            st.dataframe(result)
+
+        elif analysis_type == "Threshold Filtering":
+            col = st.selectbox(
+                "Select Numeric Column",
+                analysis_df.select_dtypes(include="number").columns
+            )
+            operator = st.selectbox("Operator", [">", "<", ">=", "<=", "=="])
+            value = st.number_input("Threshold Value")
+            result = threshold_filter(analysis_df, col, operator, value)
+            st.dataframe(result)
+
+        elif analysis_type == "Correlation Analysis":
+            result = correlation_analysis(analysis_df)
+            st.dataframe(result)
+
+        if result is not None:
+            csv_buf = io.StringIO()
+            result.to_csv(csv_buf, index=False)
+
+            st.download_button(
+                "⬇️ Download Analysis Result",
+                csv_buf.getvalue(),
+                "analysis_report.csv",
+                "text/csv"
+            )
+
+else:
+    st.info("⬆️ Please upload a dataset to begin.")
