@@ -5,11 +5,9 @@ def descriptive_stats(df, columns):
 
 
 def groupby_analysis(df, group_col, target_col, agg_func):
-    return (
-        df.groupby(group_col)[target_col]
-        .agg(agg_func)
-        .reset_index()
-    )
+    grouped = df.groupby(group_col, as_index=False)[target_col].agg(agg_func)
+    return grouped
+
 
 
 def top_k_analysis(df, target_col, k=10, ascending=False):

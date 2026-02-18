@@ -1,10 +1,24 @@
 def detect_dataset_type(df):
-    cols = [c.lower() for c in df.columns]
+    cols = [c.lower().replace(" ", "").replace("_", "") for c in df.columns]
 
-    if any("salary" in c for c in cols) and any("employee" in c for c in cols):
+    employee_keywords = [
+        "empid", "employeeid", "employee",
+        "salary", "ctc", "pay", "wage", "income",
+        "department", "designation"
+    ]
+
+    student_keywords = [
+        "studentid", "rollno", "rollnumber",
+        "marks", "score", "total", "percentage",
+        "grade", "subject"
+    ]
+
+    emp_score = sum(any(k in c for k in employee_keywords) for c in cols)
+    stu_score = sum(any(k in c for k in student_keywords) for c in cols)
+
+    if emp_score >= 2:
         return "employee"
-
-    if any("marks" in c for c in cols) or any("grade" in c for c in cols):
+    elif stu_score >= 2:
         return "student"
-
-    return "generic"
+    else:
+        return "generic"

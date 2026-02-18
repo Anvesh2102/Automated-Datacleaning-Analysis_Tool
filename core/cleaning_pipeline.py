@@ -2,20 +2,49 @@ import pandas as pd
 from analysis.data_quality import data_quality_summary
 from analysis.data_quality_score import compute_quality_score
 
+from core.primary_key_detector import detect_primary_key
+from core.datatype_handler import fix_datatypes
+
+
 def clean_dataset(df):
-    cleaned_df = df.copy()
+    df = df.copy()
 
-    # Remove duplicate rows
-    cleaned_df = cleaned_df.drop_duplicates()
+    pk_col = detect_primary_key(df)
 
-    # Handle missing values
-    for col in cleaned_df.columns:
-        if cleaned_df[col].dtype.kind in "biufc":
-            cleaned_df[col] = cleaned_df[col].fillna(cleaned_df[col].median())
+    dropped_null_pk = 0
+    dropped_duplicate_pk = 0
+
+    # Step 1: Handle Primary Key safely
+    if pk_col:
+        dropped_null_pk = df[pk_col].isna().sum()
+        df = df[df[pk_col].notna()]
+
+        before_dup = len(df)
+        df = df.drop_duplicates(subset=pk_col)
+        dropped_duplicate_pk = before_dup - len(df)
+
+    # Step 2: Fix datatypes
+    df = fix_datatypes(df)
+
+    # Step 3: Handle missing values (EXCEPT PK)
+    for col in df.columns:
+        if col == pk_col:
+            continue
+
+        if df[col].dtype.kind in "biufc":
+            df[col] = df[col].fillna(df[col].median())
         else:
-            cleaned_df[col] = cleaned_df[col].fillna(cleaned_df[col].mode().iloc[0])
+            df[col] = df[col].fillna(df[col].mode().iloc[0])
 
-    return cleaned_df
+    cleaning_report = {
+        "Primary Key Used": pk_col if pk_col else "Not detected",
+        "Rows Removed (Null PK)": dropped_null_pk,
+        "Rows Removed (Duplicate PK)": dropped_duplicate_pk,
+        "Final Row Count": len(df)
+    }
+
+    return df, cleaning_report
+
 
 def quality_metrics(df):
     quality = data_quality_summary(df)
