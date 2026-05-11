@@ -49,16 +49,25 @@ The tool is suitable for employee, student, and generic datasets and ensures tha
     ├── core/
     │ ├── data_loader.py
     │ └── cleaning_pipeline.py
+    │ └── datatype_fix.py
+    │ └── datatype_handler.py
+    │ └── missing_values.py
+    │ └── outliers.py
+    │ └── primary_key_detector.py
     │
     ├── analysis/
     │ ├── dataset_detector.py
-    │ ├── data_quality.py
-    │ ├── data_quality_score.py
-    │ ├── employee_analysis.py
-    │ ├── student_analysis.py
-    │ ├── generic_analysis.py
+    │ └── data_quality.py
+    │ └── data_quality_score.py
+    │ └── employee_analysis.py
+    │ └── student_analysis.py
+    │ └── generic_analysis.py
     │ └── user_analytics.py
+    │ └── outlier_stats.py
     │
+    ├── reports/
+    │ └── summary.py
+    |
     ├── sample_data/
     │
     ├── requirements.txt

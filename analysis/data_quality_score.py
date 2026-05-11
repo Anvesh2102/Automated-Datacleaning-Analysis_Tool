@@ -3,7 +3,12 @@ from analysis.outlier_stats import outlier_percentage
 def compute_quality_score(df, missing_percent, duplicate_rows):
     total_rows = df.shape[0]
     duplicate_percent = (duplicate_rows / total_rows) * 100 if total_rows else 0
-    outlier_percent = outlier_percentage(df)
+
+    # ✅ Safety guard
+    try:
+        outlier_percent = outlier_percentage(df)
+    except:
+        outlier_percent = 0
 
     score = 100 \
             - (missing_percent * 0.4) \

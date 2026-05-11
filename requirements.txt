@@ -1,5 +1,6 @@
+streamlit
 pandas
 numpy
-streamlit
-openpyxl
 matplotlib
+seaborn
+openpyxl

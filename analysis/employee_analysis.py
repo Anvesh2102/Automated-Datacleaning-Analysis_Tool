@@ -17,9 +17,9 @@ def employee_summary(df):
     return {
         "Salary Column Used": salary_col,
         "Total Employees": len(df),
-        "Average Salary": round(salary.mean(), 2),
-        "Max Salary": salary.max(),
-        "Min Salary": salary.min()
+        "Average Salary": round(salary.mean(skipna=True), 2),
+        "Max Salary": salary.max(skipna=True),
+        "Min Salary": salary.min(skipna=True)
     }
 
 def payroll_list(df):
@@ -40,4 +40,9 @@ def top_10_paid(df):
     salary = pd.to_numeric(df[salary_col], errors="coerce")
     df = df.copy()
     df["_salary_"] = salary
-    return df.sort_values("_salary_", ascending=False).head(10).drop(columns="_salary_")
+
+    return (
+        df.sort_values("_salary_", ascending=False)
+          .head(10)
+          .drop(columns="_salary_")
+    )

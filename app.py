@@ -1,10 +1,12 @@
 import streamlit as st
 import io
 import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
 
 # ------------------ IMPORT CORE & ANALYSIS MODULES ------------------
 
-from core.data_loader import load_data
+from core.data_loader import load_data, sanitize_dataframe
 from core.cleaning_pipeline import clean_dataset, quality_metrics
 from core.primary_key_detector import detect_primary_key
 
@@ -30,14 +32,36 @@ st.title("🧠 Automated Data Cleaning & Analysis Tool")
 
 # ------------------ FILE UPLOAD ------------------
 
-uploaded_file = st.file_uploader("📁 Upload CSV or Excel file")
+uploaded_file = st.file_uploader(
+    "📁 Upload CSV or Excel file",
+    type=["csv", "xlsx"]
+)
+
+# ------------------ FILE SIZE LIMIT ------------------
+
+MAX_FILE_SIZE = 100 * 1024 * 1024  # 100 MB
+
+if uploaded_file and uploaded_file.size > MAX_FILE_SIZE:
+    st.error("File size exceeds 100MB limit.")
+    st.stop()
 
 # ================== MAIN APPLICATION ==================
 
 if uploaded_file:
 
+    # Reset session state when new file uploaded
+    if "file_name" not in st.session_state or st.session_state.file_name != uploaded_file.name:
+        st.session_state.cleaned_df = None
+        st.session_state.file_name = uploaded_file.name
+
     # ---------- LOAD DATA ----------
-    df = load_data(uploaded_file)
+    try:
+        df = load_data(uploaded_file)
+        df = sanitize_dataframe(df)
+    except Exception:
+        st.error("Unable to process the uploaded file. Please upload a valid dataset.")
+        st.stop()
+
     raw_df = df.copy()
     primary_key = detect_primary_key(df)
 
@@ -47,6 +71,7 @@ if uploaded_file:
 
     # ---------- DATA QUALITY ----------
     quality = data_quality_summary(df)
+
     quality_score = compute_quality_score(
         df,
         quality["Missing Percentage (%)"],
@@ -56,16 +81,18 @@ if uploaded_file:
     dataset_type = detect_dataset_type(df)
 
     # ---------- CREATE TABS ----------
-    tab1, tab2, tab3, tab4 = st.tabs([
+    tab1, tab2, tab3, tab4, tab5 = st.tabs([
         "📁 Data Preview & Quality",
         "🧹 Cleaning",
         "📈 Dashboard",
+        "📊 Data Visualization",
         "🧠 Analytics Toolkit"
     ])
 
-    # ================== TAB 1: DATA PREVIEW ==================
+    # ================== TAB 1 ==================
 
     with tab1:
+
         st.subheader("📁 Dataset Information")
 
         st.write({
@@ -87,13 +114,16 @@ if uploaded_file:
 
         st.metric("📈 Data Quality Score", f"{quality_score} / 100")
 
-    # ================== TAB 2: CLEANING ==================
+    # ================== TAB 2 ==================
 
     with tab2:
+
         st.subheader("🧹 Dataset Cleaning")
 
         if st.button("Clean Dataset"):
+
             cleaned_df, cleaning_report = clean_dataset(df)
+
             st.session_state.cleaned_df = cleaned_df
 
             before = quality_metrics(raw_df)
@@ -112,7 +142,13 @@ if uploaded_file:
             st.dataframe(cleaned_df.head(20))
 
             buffer = io.StringIO()
-            cleaned_df.to_csv(buffer, index=False)
+
+            safe_df = cleaned_df.applymap(
+                lambda x: "'" + str(x) if isinstance(x, str) and x.startswith(("=", "+", "-", "@")) else x
+            )
+
+            safe_df.to_csv(buffer, index=False)
+            buffer.seek(0)
 
             st.download_button(
                 label="⬇️ Download Cleaned Dataset",
@@ -124,54 +160,151 @@ if uploaded_file:
             st.subheader("⚠️ Cleaning Warnings & Summary")
             st.json(cleaning_report)
 
-            if (
-                cleaning_report["Rows Removed (Null PK)"] > 0 or
-                cleaning_report["Rows Removed (Duplicate PK)"] > 0
-            ):
-                st.warning(
-                    f"Rows removed due to Primary Key issues → "
-                    f"Null PK: {cleaning_report['Rows Removed (Null PK)']}, "
-                    f"Duplicate PK: {cleaning_report['Rows Removed (Duplicate PK)']}"
-                )
-
-    # ================== TAB 3: DASHBOARD ==================
+    # ================== TAB 3 ==================
 
     with tab3:
+
         st.subheader("📈 Dashboard (Based on Cleaned Data)")
 
         if st.session_state.cleaned_df is None:
+
             st.warning("⚠️ Please clean the dataset to view dashboard.")
+
         else:
+
             dashboard_df = st.session_state.cleaned_df
+
             dataset_type = detect_dataset_type(dashboard_df)
 
             st.subheader(f"Detected Dataset Type: {dataset_type.upper()}")
 
             if dataset_type == "employee":
+
                 st.json(employee_summary(dashboard_df))
+
                 st.subheader("💰 Payroll List")
                 st.dataframe(payroll_list(dashboard_df))
+
                 st.subheader("🏆 Top 10 Highest Paid Employees")
                 st.dataframe(top_10_paid(dashboard_df))
 
             elif dataset_type == "student":
+
                 st.json(marks_summary(dashboard_df))
+
                 st.subheader("🏆 Top 10 Students")
                 st.dataframe(top_students(dashboard_df))
 
             else:
+
                 st.subheader("📊 Generic Dataset Overview")
                 st.json(generic_overview(dashboard_df))
 
-    # ================== TAB 4: ANALYTICS TOOLKIT ==================
+    # ================== TAB 4 ==================
 
     with tab4:
+
+        st.header("📊 Data Visualization (Cleaned Data)")
+
+        if st.session_state.cleaned_df is None:
+
+            st.warning("⚠️ Please clean the dataset first to enable visualizations.")
+
+        else:
+
+            viz_df = st.session_state.cleaned_df
+
+            numeric_cols = viz_df.select_dtypes(include="number").columns
+            categorical_cols = viz_df.select_dtypes(exclude="number").columns
+
+            # Histogram
+            if len(numeric_cols) > 0:
+
+                selected_num = st.selectbox("Select Numeric Column", numeric_cols)
+
+                fig, ax = plt.subplots()
+
+                ax.hist(viz_df[selected_num].dropna(), bins=20)
+
+                ax.set_title(f"Distribution of {selected_num}")
+
+                st.pyplot(fig)
+
+                buf = io.BytesIO()
+                fig.savefig(buf, format="png")
+                buf.seek(0)
+
+                st.download_button(
+                    label="⬇️ Download Histogram",
+                    data=buf,
+                    file_name=f"{selected_num}_histogram.png",
+                    mime="image/png"
+                )
+
+                plt.close(fig)
+
+            # Bar chart
+            if len(categorical_cols) > 0:
+
+                selected_cat = st.selectbox("Select Categorical Column", categorical_cols)
+
+                fig, ax = plt.subplots()
+
+                viz_df[selected_cat].value_counts().head(10).plot(kind="bar", ax=ax)
+
+                ax.set_title(f"Top Categories in {selected_cat}")
+
+                st.pyplot(fig)
+
+                buf = io.BytesIO()
+                fig.savefig(buf, format="png")
+                buf.seek(0)
+
+                st.download_button(
+                    label="⬇️ Download Bar Chart",
+                    data=buf,
+                    file_name=f"{selected_cat}_barchart.png",
+                    mime="image/png"
+                )
+
+                plt.close(fig)
+
+            # Heatmap
+            if len(numeric_cols) > 1:
+
+                fig, ax = plt.subplots()
+
+                sns.heatmap(viz_df[numeric_cols].corr(), annot=True, cmap="coolwarm", ax=ax)
+
+                st.pyplot(fig)
+
+                buf = io.BytesIO()
+                fig.savefig(buf, format="png")
+                buf.seek(0)
+
+                st.download_button(
+                    label="⬇️ Download Heatmap",
+                    data=buf,
+                    file_name="correlation_heatmap.png",
+                    mime="image/png"
+                )
+
+                plt.close(fig)
+
+    # ================== TAB 5 ==================
+
+    with tab5:
+
         st.header("🧠 User-Driven Analytics Toolkit")
 
         if st.session_state.cleaned_df is None:
+
             st.warning("⚠️ Please clean the dataset first to enable analytics.")
+
         else:
+
             analysis_df = st.session_state.cleaned_df
+
             result = None
 
             analysis_type = st.selectbox(
@@ -186,50 +319,65 @@ if uploaded_file:
             )
 
             if analysis_type == "Descriptive Statistics":
+
                 cols = st.multiselect(
                     "Select Numeric Columns",
                     analysis_df.select_dtypes(include="number").columns
                 )
+
                 if cols:
                     result = descriptive_stats(analysis_df, cols)
 
             elif analysis_type == "Group-By Analysis":
+
                 group_col = st.selectbox("Group By Column", analysis_df.columns)
+
                 target_col = st.selectbox(
                     "Target Numeric Column",
                     analysis_df.select_dtypes(include="number").columns
                 )
+
                 agg_func = st.selectbox(
                     "Aggregation Function",
                     ["mean", "sum", "max", "min", "count"]
                 )
+
                 result = groupby_analysis(
                     analysis_df, group_col, target_col, agg_func
                 )
 
             elif analysis_type == "Top-K Analysis":
+
                 target_col = st.selectbox(
                     "Select Numeric Column",
                     analysis_df.select_dtypes(include="number").columns
                 )
+
                 k = st.slider("Select K", 1, 50, 10)
+
                 result = top_k_analysis(analysis_df, target_col, k)
 
             elif analysis_type == "Threshold Filtering":
+
                 col = st.selectbox(
                     "Select Numeric Column",
                     analysis_df.select_dtypes(include="number").columns
                 )
+
                 operator = st.selectbox(
                     "Operator", [">", "<", ">=", "<=", "=="]
                 )
+
                 value = st.number_input("Threshold Value")
+
                 result = threshold_filter(analysis_df, col, operator, value)
 
             elif analysis_type == "Correlation Analysis":
+
                 result = correlation_analysis(analysis_df)
 
             if result is not None:
+
                 st.dataframe(result)
 
                 csv_buf = io.StringIO()
@@ -243,4 +391,5 @@ if uploaded_file:
                 )
 
 else:
+
     st.info("⬆️ Please upload a dataset to begin.")
